@@ -1,162 +1,571 @@
-<!DOCTYPE html>
-<html lang="de">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Detektiv-Jagd</title>
+// ============================================
+// DETEKTIV-JAGD
+// APP.JS
+// ============================================
 
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+let DB = null;
 
-        body {
-            min-height: 100vh;
-            font-family: Arial, Helvetica, sans-serif;
-            background: radial-gradient(circle at top, #243b55 0%, #141e30 45%, #080d14 100%);
-            color: white;
-            display: flex;
-            justify-content: center;
-            align-items: flex-start;
-            padding: 20px;
+let currentGroupId = null;
+let currentTeamName = null;
+
+
+// ============================================
+// ELEMENTE
+// ============================================
+
+const connectionStatus =
+    document.getElementById("connectionStatus");
+
+const joinButton =
+    document.getElementById("joinButton");
+
+const joinMessage =
+    document.getElementById("joinMessage");
+
+
+// ============================================
+// FIREBASE STARTEN
+// ============================================
+
+function startFirebase() {
+
+    if (
+        !window.DetektivDB ||
+        !window.DetektivDB.database
+    ) {
+
+        console.error(
+            "Firebase wurde nicht geladen."
+        );
+
+        if (connectionStatus) {
+
+            connectionStatus.textContent =
+                "🔴 Verbindung zur Zentrale fehlgeschlagen";
+
         }
 
-        .container {
-            width: 100%;
-            max-width: 560px;
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 28px;
-            padding: 30px 22px;
-            text-align: center;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        return false;
+    }
+
+
+    DB = window.DetektivDB;
+
+
+    if (connectionStatus) {
+
+        connectionStatus.textContent =
+            "🟢 Verbindung zur Zentrale hergestellt";
+
+        connectionStatus.className =
+            "connection-status online";
+
+    }
+
+
+    if (joinButton) {
+
+        joinButton.disabled = false;
+
+    }
+
+
+    console.log(
+        "🔥 Firebase erfolgreich verbunden"
+    );
+
+
+    return true;
+}
+
+
+// ============================================
+// GRUPPE BETRETEN
+// ============================================
+
+async function joinGroup() {
+
+    const teamInput =
+        document.getElementById("teamInput");
+
+    const pinInput =
+        document.getElementById("groupPinInput");
+
+
+    const teamName =
+        teamInput ?
+        teamInput.value.trim() :
+        "";
+
+
+    const pin =
+        pinInput ?
+        pinInput.value.trim() :
+        "";
+
+
+    if (!teamName) {
+
+        showMessage(
+            "❌ Bitte einen Teamnamen eingeben.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    if (!pin) {
+
+        showMessage(
+            "❌ Bitte den Gruppen-PIN eingeben.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    if (!DB) {
+
+        if (!startFirebase()) {
+
+            showMessage(
+                "❌ Verbindung zur Zentrale fehlgeschlagen.",
+                "error"
+            );
+
+            return;
+        }
+    }
+
+
+    try {
+
+        if (joinButton) {
+
+            joinButton.disabled = true;
+
         }
 
-        .logo { font-size: 56px; margin-bottom: 6px; }
-        h1 { font-size: 28px; margin-bottom: 6px; }
-        .team { color: #93c5fd; font-size: 17px; margin-bottom: 20px; }
 
-        .box {
-            margin-top: 16px;
-            padding: 16px;
-            border-radius: 16px;
-            background: rgba(0, 0, 0, 0.25);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            text-align: left;
-            line-height: 1.5;
+        showMessage(
+            "🔎 Gruppe wird gesucht...",
+            ""
+        );
+
+
+        const groupsReference =
+            DB.ref(
+                DB.database,
+                "groups"
+            );
+
+
+        const snapshot =
+            await DB.get(
+                groupsReference
+            );
+
+
+        const groups =
+            snapshot.val() || {};
+
+
+        let foundGroup = null;
+
+
+        for (
+            const groupId in groups
+        ) {
+
+            const group =
+                groups[groupId];
+
+
+            if (
+                group &&
+                String(group.pin) ===
+                String(pin)
+            ) {
+
+                foundGroup = {
+
+                    id: groupId,
+                    data: group
+
+                };
+
+                break;
+            }
         }
 
-        .box h2 { font-size: 20px; margin-bottom: 8px; }
-        .box .label { color: #94a3b8; font-size: 13px; margin-bottom: 4px; }
 
-        .admin-message {
-            background: rgba(250, 204, 21, 0.12);
-            border-color: rgba(250, 204, 21, 0.4);
-            color: #fde68a;
+        if (!foundGroup) {
+
+            showMessage(
+                "❌ Keine Gruppe mit diesem PIN gefunden.",
+                "error"
+            );
+
+            if (joinButton) {
+
+                joinButton.disabled = false;
+
+            }
+
+            return;
         }
 
-        .waiting { color: #cbd5e1; text-align: center; }
 
-        .form { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+        currentGroupId =
+            foundGroup.id;
 
-        input {
-            width: 100%;
-            padding: 15px;
-            border-radius: 14px;
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            background: rgba(0, 0, 0, 0.25);
-            color: white;
-            font-size: 17px;
-            outline: none;
+        currentTeamName =
+            teamName;
+
+
+        // Team in Firebase speichern
+
+        await DB.update(
+
+            DB.ref(
+                DB.database,
+                "groups/" +
+                currentGroupId
+            ),
+
+            {
+
+                teamName:
+                    teamName,
+
+                online:
+                    true,
+
+                lastSeen:
+                    Date.now()
+
+            }
+
+        );
+
+
+        // Für die nächste Seite merken
+
+        sessionStorage.setItem(
+            "detektivGroupId",
+            currentGroupId
+        );
+
+
+        sessionStorage.setItem(
+            "detektivTeamName",
+            currentTeamName
+        );
+
+
+        showMessage(
+            "✅ Gruppe erfolgreich betreten!",
+            "success"
+        );
+
+
+        // Weiter zur Spielseite
+
+        setTimeout(() => {
+
+            window.location.href = "game.html";
+
+        }, 500);
+
+
+    } catch (error) {
+
+        console.error(
+            "Firebase Fehler:",
+            error
+        );
+
+
+        showMessage(
+            "❌ Verbindung zur Zentrale fehlgeschlagen.\n\n" +
+            "Fehler: " +
+            (error.message || error),
+            "error"
+        );
+
+
+        if (joinButton) {
+
+            joinButton.disabled = false;
+
         }
 
-        input:focus {
-            border-color: #60a5fa;
-            box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.15);
+    }
+
+}
+
+
+// ============================================
+// NACHRICHT ANZEIGEN
+// ============================================
+
+function showMessage(
+    text,
+    type
+) {
+
+    if (!joinMessage) {
+
+        return;
+    }
+
+
+    joinMessage.textContent =
+        text;
+
+
+    joinMessage.className =
+        "message";
+
+
+    if (type) {
+
+        joinMessage.classList.add(
+            type
+        );
+
+    }
+
+}
+
+
+// ============================================
+// ADMIN / GRUPPENFUNKTIONEN
+// ============================================
+
+async function createGroup(
+    groupName,
+    pin
+) {
+
+    if (!DB) {
+
+        startFirebase();
+
+    }
+
+
+    if (!groupName || !pin) {
+
+        return null;
+
+    }
+
+
+    try {
+
+        const groupsReference =
+            DB.ref(
+                DB.database,
+                "groups"
+            );
+
+
+        const newGroup =
+            DB.push(
+                groupsReference
+            );
+
+
+        const groupData = {
+
+            name:
+                groupName,
+
+            pin:
+                String(pin),
+
+            teamName:
+                "",
+
+            online:
+                false,
+
+            createdAt:
+                Date.now(),
+
+            lastSeen:
+                Date.now(),
+
+            currentStation:
+                0
+
+        };
+
+
+        await DB.set(
+            newGroup,
+            groupData
+        );
+
+
+        return newGroup.key;
+
+    } catch (error) {
+
+        console.error(
+            "Gruppe konnte nicht erstellt werden:",
+            error
+        );
+
+        return null;
+
+    }
+
+}
+
+
+// ============================================
+// GRUPPE BEOBACHTEN
+// ============================================
+
+function watchGroup(
+    groupId,
+    callback
+) {
+
+    if (!DB || !groupId) {
+
+        return null;
+
+    }
+
+
+    const groupReference =
+        DB.ref(
+            DB.database,
+            "groups/" +
+            groupId
+        );
+
+
+    return DB.onValue(
+        groupReference,
+        snapshot => {
+
+            const data =
+                snapshot.val();
+
+
+            if (callback) {
+
+                callback(data);
+
+            }
+
+        }
+    );
+
+}
+
+
+// ============================================
+// GRUPPE LÖSCHEN
+// ============================================
+
+async function deleteGroup(
+    groupId
+) {
+
+    if (!DB || !groupId) {
+
+        return false;
+
+    }
+
+
+    try {
+
+        await DB.remove(
+
+            DB.ref(
+                DB.database,
+                "groups/" +
+                groupId
+            )
+
+        );
+
+
+        return true;
+
+    } catch (error) {
+
+        console.error(
+            error
+        );
+
+
+        return false;
+
+    }
+
+}
+
+
+// ============================================
+// BUTTON
+// ============================================
+
+if (joinButton) {
+
+    joinButton.addEventListener(
+        "click",
+        joinGroup
+    );
+
+}
+
+
+// ============================================
+// ENTER-TASTE
+// ============================================
+
+document.addEventListener(
+    "keydown",
+    event => {
+
+        if (
+            event.key === "Enter" &&
+            document.activeElement &&
+            (
+                document.activeElement.id ===
+                "teamInput" ||
+
+                document.activeElement.id ===
+                "groupPinInput"
+            )
+        ) {
+
+            joinGroup();
+
         }
 
-        button {
-            width: 100%;
-            padding: 15px;
-            border: none;
-            border-radius: 14px;
-            background: linear-gradient(135deg, #2563eb, #7c3aed);
-            color: white;
-            font-size: 18px;
-            font-weight: bold;
-            cursor: pointer;
-        }
+    }
+);
 
-        button:disabled { opacity: 0.6; cursor: not-allowed; }
 
-        .result { margin-top: 14px; padding: 14px; border-radius: 12px; text-align: center; font-size: 16px; }
-        .result.success { background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.35); color: #86efac; }
-        .result.error { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5; }
-        .result.pending { background: rgba(96, 165, 250, 0.15); border: 1px solid rgba(96, 165, 250, 0.35); color: #bfdbfe; }
+// ============================================
+// START
+// ============================================
 
-        .finished { text-align: center; font-size: 20px; }
+window.addEventListener(
+    "load",
+    () => {
 
-        .hidden { display: none; }
+        startFirebase();
 
-        .leave { margin-top: 24px; }
-        .leave a { color: #94a3b8; text-decoration: none; font-size: 13px; }
-    </style>
-</head>
-
-<body data-game-page="true">
-
-    <main class="container">
-
-        <div class="logo">🕵️</div>
-        <h1>Detektiv-Jagd</h1>
-        <p class="team" id="teamLabel">Team wird geladen...</p>
-
-        <div id="adminMessageBox" class="box admin-message hidden">
-            <div class="label">📢 Nachricht vom Spielleiter</div>
-            <div id="adminMessageText"></div>
-        </div>
-
-        <div id="waitingBox" class="box waiting">
-            ⏳ Wartet auf den nächsten Hinweis vom Spielleiter...
-        </div>
-
-        <div id="missionBox" class="hidden">
-
-            <div class="box">
-                <div class="label" id="stationLabel"></div>
-                <h2 id="missionTitle"></h2>
-                <p id="missionClue"></p>
-            </div>
-
-            <div class="box">
-                <div class="label">🎯 Aufgabe</div>
-                <p id="missionTask"></p>
-            </div>
-
-            <div id="answerForm" class="form">
-                <input
-                    id="answerInput"
-                    type="text"
-                    placeholder="✏️ Eure Lösung"
-                    autocomplete="off"
-                >
-                <button id="answerButton" type="button">📨 Lösung abschicken</button>
-            </div>
-
-            <div id="resultBox" class="result hidden"></div>
-
-        </div>
-
-        <div id="finishedBox" class="box finished hidden">
-            🏆 Ihr habt die Detektiv-Jagd abgeschlossen. Super gemacht!
-        </div>
-
-        <div class="leave">
-            <a href="index.html" id="leaveLink">🚪 Spiel verlassen</a>
-        </div>
-
-    </main>
-
-    <script type="module" src="firebase.js"></script>
-    <script type="module" src="game.js"></script>
-
-</body>
-</html>
+    }
+);
